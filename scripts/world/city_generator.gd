@@ -1,5 +1,16 @@
 extends Node2D
 class_name CityGenerator
+## Gera cidade isométrica procedural a partir de uma seed.
+##
+## Pipeline de `generate()`:
+## 1. CityNoise atribui distrito (downtown / residencial / industrial / parque) por bloco
+## 2. Grade de células: ruas, avenidas, cruzamentos, prédios, pátios
+## 3. Colisores (diamantes isométricos + paredes de borda) em `WorldCollision`
+## 4. Populator preenche árvores, props, NPCs e polícia
+## 5. Emite `city_generated` com posição de spawn
+##
+## Colisão do TileMap fica desligada — física vem só de WorldCollision (layer `buildings`).
+## Grupo: `city_generator`.
 
 const CityMath = preload("res://scripts/world/city_math.gd")
 const CityNoiseScript = preload("res://scripts/world/city_noise.gd")
@@ -8,6 +19,7 @@ const AssetArt = preload("res://scripts/world/asset_art.gd")
 
 signal city_generated(spawn_position: Vector2)
 
+## Índices no atlas gerado em `_build_tileset` (ordem fixa).
 const TILE_ROAD := Vector2i(0, 0)
 const TILE_BUILDING := Vector2i(1, 0)
 const TILE_CROSSWALK := Vector2i(2, 0)
@@ -17,6 +29,7 @@ const TILE_BUILDING_RES := Vector2i(5, 0)
 const TILE_BUILDING_IND := Vector2i(6, 0)
 const SOURCE_ID := 0
 
+## Cores fallback quando arte Meshy não está presente.
 const COLOR_ROAD := Color(0.28, 0.30, 0.34)
 const COLOR_BUILDING := Color(0.72, 0.22, 0.28)
 const COLOR_CROSSWALK := Color(0.95, 0.82, 0.15)
@@ -25,25 +38,35 @@ const COLOR_PARK := Color(0.22, 0.55, 0.30)
 const COLOR_BUILDING_RES := Color(0.78, 0.48, 0.28)
 const COLOR_BUILDING_IND := Color(0.42, 0.44, 0.48)
 
+## Quantidade de quarteirões ao longo de um eixo (cidade ~N×N).
 @export var grid_blocks: int = 16
+## Células de prédio por lado dentro de um quarteirão.
 @export var block_size: int = 3
+## Largura das ruas em células (também define avenidas/cruzamentos).
 @export var street_width: int = 4
+## A cada N índices de rua, pinta avenida (mais larga visualmente / pesos de IA).
 @export var avenue_every: int = 3
+## Chance base de plaza/parque aberto (modificada pelo Perlin).
 @export var plaza_chance: float = 0.12
 @export var tile_width: int = 64
 @export var tile_height: int = 32
+## 0 = seed aleatória em runtime; ≠0 fixa a cidade.
 @export var seed_value: int = 0
 @export var show_bounds_overlay: bool = true
 @export var show_collider_overlay: bool = false
+## Se true, tenta PNG Meshy; senão diamantes coloridos procedurais.
 @export var use_generated_art: bool = true
 
 @onready var tile_map: TileMapLayer = $TileMapLayer
 @onready var props_root: Node2D = $Props
 
 var spawn_position: Vector2 = Vector2.ZERO
+## Seed efetiva da última geração (debug / reprodutibilidade).
 var last_seed: int = 0
+## Retângulo mundo onde o carro pode circular (câmera + clamp).
 var play_bounds: Rect2 = Rect2()
 var map_cells: Vector2i = Vector2i.ZERO
+## Instância de CityNoise da seed atual.
 var noise: RefCounted
 
 var show_debug_overlay: bool:
@@ -56,9 +79,12 @@ var show_debug_overlay: bool:
 
 var _world_body: StaticBody2D
 var _debug_draw: Node2D
+## Células de prédio (para colliders + populator).
 var _building_cells: Array[Vector2i] = []
-var _open_blocks: Dictionary = {} # Vector2i -> true (park/plaza, no collider)
-var _block_district: Dictionary = {} # Vector2i -> CityNoise.District
+## Bloco aberto (parque/plaza) → sem collider de prédio.
+var _open_blocks: Dictionary = {} # Vector2i -> true
+## Bloco → CityNoise.District.
+var _block_district: Dictionary = {}
 var _populator: Node2D
 
 
@@ -72,10 +98,12 @@ func _ready() -> void:
 	_ensure_debug_draw()
 	_ensure_populator()
 	tile_map.tile_set = _build_tileset()
+	# Física do tileset off — usamos WorldCollision custom.
 	tile_map.collision_enabled = false
 	generate(seed_value)
 
 
+## Gera (ou regenere) a cidade. `p_seed == 0` → aleatório.
 func generate(p_seed: int = 0) -> void:
 	last_seed = p_seed if p_seed != 0 else randi()
 	noise = CityNoiseScript.new(last_seed)
@@ -95,7 +123,7 @@ func generate(p_seed: int = 0) -> void:
 	map_cells = map_size
 	var stride := CityMath.stride(block_size, street_width)
 
-	# District + open-space assignment via Perlin.
+	# Passo 1: distrito + plazas por quarteirão (coords de bloco, não célula).
 	for by in grid_blocks:
 		for bx in grid_blocks:
 			var id := Vector2i(bx, by)
@@ -106,6 +134,7 @@ func generate(p_seed: int = 0) -> void:
 			if district == CityNoiseScript.District.PARK or open_roll < chance:
 				_open_blocks[id] = true
 
+	# Passo 2: preencher cada célula do mapa.
 	for y in map_h:
 		for x in map_w:
 			var cell := Vector2i(x, y)
@@ -128,7 +157,7 @@ func generate(p_seed: int = 0) -> void:
 			var district: int = _block_district.get(block_id, CityNoiseScript.District.RESIDENTIAL)
 			var is_open: bool = _open_blocks.has(block_id)
 
-			# Courtyards / parking pockets from detail Perlin (still walkable/driveable).
+			# Pátios internos (estacionamento) — dirigíveis, sem collider.
 			if not is_open and noise.courtyard_hole(float(x), float(y)):
 				tile_map.set_cell(cell, SOURCE_ID, TILE_ROAD)
 				continue
@@ -146,6 +175,7 @@ func generate(p_seed: int = 0) -> void:
 					tile_map.set_cell(cell, SOURCE_ID, TILE_BUILDING_RES)
 			_building_cells.append(cell)
 
+	# Passo 3–4: bounds, física, debug, spawn, atores.
 	_rebuild_play_bounds(map_w, map_h)
 	_rebuild_block_colliders(stride)
 	_rebuild_border_walls()
@@ -194,6 +224,7 @@ func clamp_to_play_bounds(global_pos: Vector2) -> Vector2:
 	return CityMath.clamp_point(global_pos, play_bounds)
 
 
+## True se o tile sob a posição é rua/avenida/cruzamento/parque.
 func is_drivable(global_pos: Vector2) -> bool:
 	var local_pos := tile_map.to_local(global_pos)
 	var cell := tile_map.local_to_map(local_pos)
@@ -202,6 +233,7 @@ func is_drivable(global_pos: Vector2) -> bool:
 	return CityMath.is_drivable_atlas(tile_map.get_cell_atlas_coords(cell))
 
 
+## Amostra o centro + 8 pontos ao redor — evita clipar o sprite no prédio.
 func is_drivable_radius(global_pos: Vector2, radius: float) -> bool:
 	if not is_drivable(global_pos):
 		return false
@@ -221,6 +253,7 @@ func is_drivable_radius(global_pos: Vector2, radius: float) -> bool:
 	return true
 
 
+## (-1,-1) = célula de rua; senão ID do quarteirão.
 func _block_id_for_cell(cell: Vector2i, stride: int) -> Vector2i:
 	if CityMath.is_road_cell(cell.x, cell.y, stride, street_width):
 		return Vector2i(-1, -1)
@@ -269,6 +302,7 @@ func _clear_world_shapes() -> void:
 		child.free()
 
 
+## AABB do mapa em world space, com padding interno (play area).
 func _rebuild_play_bounds(map_w: int, map_h: int) -> void:
 	var min_v := Vector2(INF, INF)
 	var max_v := Vector2(-INF, -INF)
@@ -286,8 +320,8 @@ func _rebuild_play_bounds(map_w: int, map_h: int) -> void:
 	play_bounds = CityMath.tighten_bounds(min_v, max_v, pad)
 
 
+## Um diamante isométrico por célula de prédio (pátios ficam abertos).
 func _rebuild_block_colliders(_stride: int) -> void:
-	# One diamond per building cell so courtyards stay open and edges match tiles.
 	var hw := float(tile_width) * 0.46
 	var hh := float(tile_height) * 0.46
 	var diamond := PackedVector2Array([
@@ -305,6 +339,7 @@ func _rebuild_block_colliders(_stride: int) -> void:
 		_world_body.add_child(col)
 
 
+## Quatro paredes grossas ao redor de play_bounds (impede sair do mapa).
 func _rebuild_border_walls() -> void:
 	if play_bounds.size.x <= 0.0 or play_bounds.size.y <= 0.0:
 		return
@@ -334,6 +369,7 @@ func _clear_props() -> void:
 		_populator.clear_actors()
 
 
+## Monta TileSet isométrico em runtime (7 tiles no atlas horizontal).
 func _build_tileset() -> TileSet:
 	var tileset := TileSet.new()
 	tileset.tile_shape = TileSet.TILE_SHAPE_ISOMETRIC
@@ -374,6 +410,7 @@ func _build_tileset() -> TileSet:
 	return tileset
 
 
+## Preferência: arte Meshy; fallback: diamante procedural.
 func _blit_art_or_diamond(img: Image, offset_x: int, path: String, fill: Color, outline: Color) -> void:
 	var cell := AssetArt.make_tile_cell(path, tile_width, tile_height)
 	if cell == null:
@@ -382,6 +419,7 @@ func _blit_art_or_diamond(img: Image, offset_x: int, path: String, fill: Color, 
 	img.blit_rect(cell, Rect2i(0, 0, tile_width, tile_height), Vector2i(offset_x, 0))
 
 
+## Diamante Manhattan (|nx|+|ny| ≤ 1) = tile isométrico simples.
 func _blit_diamond(img: Image, offset_x: int, fill: Color, outline: Color) -> void:
 	var w := tile_width
 	var h := tile_height

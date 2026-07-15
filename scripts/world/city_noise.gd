@@ -1,7 +1,13 @@
 extends RefCounted
 class_name CityNoise
-
-## Perlin-based fields for organic city districts / props.
+## Campos Perlin que dão “orgânica” à cidade (distritos, plazas, árvores, tráfego).
+##
+## Três ruídos independentes (seeds derivadas):
+## - `land_noise`  → densidade urbana / anéis de centro
+## - `green_noise` → verdura / parques
+## - `detail_noise` → pátios internos em escala de célula
+##
+## Coords tipicamente = índice de bloco (bx, by), exceto `detail_*` / `courtyard_hole`.
 
 enum District {
 	DOWNTOWN,
@@ -33,7 +39,7 @@ func _make_noise(p_seed: int, freq: float, octaves: int, lacunarity: float) -> F
 	return n
 
 
-## Returns 0..1 smoothed sample.
+## Normaliza amostra Perlin [-1,1] → [0,1].
 func sample01(noise: FastNoiseLite, x: float, y: float) -> float:
 	return clampf((noise.get_noise_2d(x, y) + 1.0) * 0.5, 0.0, 1.0)
 
@@ -50,11 +56,10 @@ func detail_value(x: float, y: float) -> float:
 	return sample01(detail_noise, x, y)
 
 
+## Heurística de anéis: parque verde; land alto → downtown; land baixo → industrial.
 func district_at(bx: float, by: float) -> District:
 	var land := land_value(bx, by)
 	var green := green_value(bx, by)
-	# Soft city rings: parks on lush noise, downtown in mid-high land core,
-	# industrial on harsh edges, residential fills the rest.
 	if green > 0.68 and land < 0.55:
 		return District.PARK
 	if land > 0.72:
@@ -64,21 +69,24 @@ func district_at(bx: float, by: float) -> District:
 	return District.RESIDENTIAL
 
 
+## Chance de abrir plaza: sobe com verdura, cai com density urbana.
 func plaza_chance(bx: float, by: float, base: float) -> float:
 	var green := green_value(bx, by)
 	var land := land_value(bx, by)
 	return clampf(base + green * 0.35 - land * 0.15, 0.02, 0.85)
 
 
+## Pequenos “furos” dentro do quarteirão (pátio / estacionamento dirigível).
 func courtyard_hole(cell_x: float, cell_y: float) -> bool:
-	# Small inner courtyards / parking pockets inside blocks.
 	return detail_value(cell_x, cell_y) > 0.78
 
 
+## Peso de spawn de vegetação (0–1).
 func tree_weight(bx: float, by: float) -> float:
 	return clampf(green_value(bx, by) * 1.25, 0.05, 1.0)
 
 
+## Densidade relativa de tráfego NPC por distrito.
 func traffic_weight(bx: float, by: float) -> float:
 	var d := district_at(bx, by)
 	match d:

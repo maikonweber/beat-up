@@ -53,6 +53,7 @@ beat-up-/
 └── tools/            # Scripts utilitários (ex.: slice de spritesheet)
 ```
 
+Os scripts GDScript principais têm cabeçalhos `##` e comentários nas funções públicas / lógica não óbvia (pipeline da cidade, física do carro, IA da polícia, etc.).
 ## Testes
 
 ```powershell

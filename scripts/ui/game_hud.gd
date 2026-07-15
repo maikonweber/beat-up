@@ -1,5 +1,9 @@
 extends CanvasLayer
-## Lightweight HUD using Meshy UI art (radio plate + wanted alert).
+## HUD leve — placa de rádio (canto esquerdo) + ícone wanted (canto direito).
+##
+## Wanted ainda é só visual (sem lógica de heat — ver README Fase 1.1).
+## Escuta sinais do `RadioManager` para atualizar o label.
+## Instanciado em código por `main.gd` (ainda sem cena própria).
 
 const AssetArt = preload("res://scripts/world/asset_art.gd")
 
@@ -17,6 +21,7 @@ func _ready() -> void:
 		_refresh_radio()
 
 
+## Monta controles por código (sem .tscn) para manter o HUD desacoplado.
 func _build() -> void:
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -39,6 +44,7 @@ func _build() -> void:
 	_radio_label.text = "Radio"
 	root.add_child(_radio_label)
 
+	# Placeholder visual — liga a um sistema de heat na Fase 1.
 	_wanted = TextureRect.new()
 	_wanted.texture = AssetArt.make_texture(AssetArt.UI_WANTED, 72.0, 72.0)
 	_wanted.expand_mode = TextureRect.EXPAND_IGNORE_SIZE

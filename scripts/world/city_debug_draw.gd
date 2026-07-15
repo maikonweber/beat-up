@@ -1,5 +1,9 @@
 extends Node2D
-## Draws optional city debug overlays (bounds / building cell colliders).
+## Overlay de desenho da cidade (filho `DebugDraw` do CityGenerator).
+##
+## - bounds: retângulo `play_bounds` (área jogável)
+## - colliders: diamantes das células de prédio (mesma forma de WorldCollision)
+## Toggle via DebugManager F6 / propriedades `show_*_overlay`.
 
 const COLOR_BOUNDS := Color(0.2, 0.9, 1.0, 0.95)
 const COLOR_COLLIDER_FILL := Color(1.0, 0.4, 0.0, 0.22)

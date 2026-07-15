@@ -1,5 +1,11 @@
 extends Node2D
-## Spawns trees, props, civilian traffic and police using Perlin-weighted density.
+## Popula a cidade após a grade ser gerada: vegetação, props de rua, NPCs e polícia.
+##
+## Ordem em `repopulate()`: árvores/arbustos → props → tráfego → polícia.
+## Densidades usam `CityNoise` (árvores / tráfego por distrito).
+## Filhos ficam em `Actors` (y-sort) para overdraw isométrico correto.
+##
+## Orçamento (`*_budget`) limita spawns para performance em mapas grandes.
 
 const CityMath = preload("res://scripts/world/city_math.gd")
 const CityNoiseScript = preload("res://scripts/world/city_noise.gd")
@@ -16,6 +22,7 @@ var _city: CityGenerator
 var _actors: Node2D
 
 
+## Chamado por CityGenerator no fim de cada `generate()`.
 func setup(city: CityGenerator) -> void:
 	_city = city
 	_actors = get_node_or_null("Actors") as Node2D
@@ -34,6 +41,7 @@ func clear_actors() -> void:
 		child.queue_free()
 
 
+## Limpa e respawna tudo. Seed RNG derivada da cidade (determinístico).
 func repopulate() -> void:
 	if _city == null:
 		return
@@ -46,6 +54,7 @@ func repopulate() -> void:
 	_spawn_police(rng)
 
 
+## Vegetação nas bordas de prédios (junto à rua) e em parques.
 func _spawn_vegetation(rng: RandomNumberGenerator) -> void:
 	var city_noise: Variant = _city.get_noise()
 	var stride := _city.block_size + _city.street_width
@@ -56,7 +65,7 @@ func _spawn_vegetation(rng: RandomNumberGenerator) -> void:
 	for cell in _city.get_building_cells():
 		if _touches_road(cell):
 			candidates.append(cell)
-	# Parks also get trees.
+	# Parques também recebem árvores.
 	for y in _city.map_cells.y:
 		for x in _city.map_cells.x:
 			var cell := Vector2i(x, y)
@@ -83,6 +92,7 @@ func _spawn_vegetation(rng: RandomNumberGenerator) -> void:
 			tree_spawned += 1
 
 
+## Props (hidrante, banco, cone, poste) só em células de rua que tocam prédio.
 func _spawn_street_props(rng: RandomNumberGenerator) -> void:
 	var roads := _collect_road_cells()
 	roads.shuffle()
@@ -97,6 +107,7 @@ func _spawn_street_props(rng: RandomNumberGenerator) -> void:
 		_actors.add_child(_make_prop(rng, pos))
 
 
+## NPCs civis — peso de spawn maior no downtown (`traffic_weight`).
 func _spawn_npc_cars(rng: RandomNumberGenerator) -> void:
 	var roads := _collect_road_cells()
 	if roads.is_empty():
@@ -122,6 +133,7 @@ func _spawn_npc_cars(rng: RandomNumberGenerator) -> void:
 		spawned += 1
 
 
+## Viaturas em células dirigíveis aleatórias (contagem fixa `police_count`).
 func _spawn_police(rng: RandomNumberGenerator) -> void:
 	var roads := _collect_road_cells()
 	if roads.is_empty():

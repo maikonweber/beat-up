@@ -1,6 +1,11 @@
 extends Node
-## In-car radio: switch stations like a tuner.
-## Drop real tracks later at assets/audio/radio/<id>.ogg
+## Autoload do rádio do carro (tuner).
+##
+## Controles: ] / + próxima | [ / - anterior | M mute | 1–5 estação direta.
+## Se existir `.ogg` em `assets/audio/radio/<id>.ogg`, toca o arquivo;
+## senão gera tom procedural via `AudioStreamGenerator` (placeholder).
+##
+## Registrado em project.godot como `RadioManager`.
 
 signal station_changed(station: RadioStation)
 signal radio_toggled(is_on: bool)
@@ -16,6 +21,7 @@ var _player: AudioStreamPlayer
 var _generator_player: AudioStreamPlayer
 var _generator_playback: AudioStreamGeneratorPlayback
 var _phase: float = 0.0
+## True enquanto o placeholder procedural está ativo (precisa de `_fill_generator`).
 var _using_generator: bool = false
 
 
@@ -112,6 +118,7 @@ func tune_to(index: int) -> void:
 	station_changed.emit(get_current_station())
 
 
+## Toca stream real ou fallback procedural para a estação atual.
 func _play_current() -> void:
 	_stop_all()
 	var station := get_current_station()
@@ -156,6 +163,7 @@ func _try_load_stream(path: String) -> AudioStream:
 	return null
 
 
+## Empurra frames de áudio sintético (lead + bass + hat) únicos por `tone_hz`.
 func _fill_generator() -> void:
 	if _generator_playback == null:
 		return
@@ -181,6 +189,7 @@ func _fill_generator() -> void:
 		_phase += 1.0
 
 
+## Cinco estações default — paths apontam para futuros .ogg.
 func _build_default_stations() -> void:
 	stations.clear()
 	stations.append(_make_station(&"pulse", "Pulse FM", "Neon Drive", "101.1 FM", 220.0, "res://assets/audio/radio/pulse.ogg"))

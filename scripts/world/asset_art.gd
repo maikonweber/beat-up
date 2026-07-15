@@ -1,6 +1,11 @@
 extends RefCounted
 class_name AssetArt
-## Loads Meshy 2D PNGs, chroma-keys flat backgrounds, crops, and scales for gameplay.
+## Carrega PNGs Meshy 2D, remove fundo (chroma), corta e escala para o jogo.
+##
+## Paths em `assets/generated/2d/<preset>/<preset>.png` (ver services/meshy).
+## Cache estático evita reprocessar a mesma textura. Fallback: caller usa polígonos.
+##
+## `CAR_FACING_OFFSET` alinha o nariz do sprite (~135° na textura) com `facing=0`.
 
 const ROOT := "res://assets/generated/2d"
 

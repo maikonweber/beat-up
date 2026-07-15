@@ -1,5 +1,9 @@
 extends CharacterBody2D
-## Civilian traffic — stays on roads and turns at intersections.
+## Tráfego civil — anda em linha reta nas ruas e vira ocasionalmente em cruzamentos.
+##
+## Direção lógica `_dir` é um Vector2i cardinal; `facing` suaviza a rotação visual.
+## Ao colidir ou sair do dirigível, inverte `_dir` (reação simples — Fase 2
+## melhorará faixas / semáforos). Grupo: `npc_cars`. Layer 4 = traffic.
 
 const CarMath = preload("res://scripts/vehicle/car_math.gd")
 const CityMath = preload("res://scripts/world/city_math.gd")
@@ -11,6 +15,7 @@ const AssetArt = preload("res://scripts/world/asset_art.gd")
 var facing: float = 0.0
 var current_speed: float = 0.0
 var _city: CityGenerator
+## Direção de grade: (1,0), (-1,0), (0,1) ou (0,-1).
 var _dir: Vector2i = Vector2i(1, 0)
 
 
@@ -55,13 +60,13 @@ func _snapped_car_facing() -> float:
 	return round(facing / step) * step + AssetArt.CAR_FACING_OFFSET
 
 
+## Chance pequena de escolher nova direção em cruzamento / avenida.
 func _maybe_turn() -> void:
 	var local := _city.tile_map.to_local(global_position)
 	var cell := _city.tile_map.local_to_map(local)
 	var atlas := _city.tile_map.get_cell_atlas_coords(cell)
 	if atlas != CityMath.ATLAS_CROSSWALK and atlas != CityMath.ATLAS_AVENUE:
 		return
-	# Occasional turn at intersections / avenues.
 	if randf() > 0.02:
 		return
 	var options: Array[Vector2i] = []
@@ -74,12 +79,14 @@ func _maybe_turn() -> void:
 	_dir = options[randi_range(0, options.size() - 1)]
 
 
+## Reação a colisão / off-road: vira 180° e reduz velocidade.
 func _reverse_or_turn() -> void:
 	_dir = -_dir
 	facing = Vector2(_dir).angle()
 	current_speed *= 0.7
 
 
+## Fallback se sprite Meshy não carregar (Polygon2D na cena).
 func _paint(color: Color) -> void:
 	var body := get_node_or_null("Visual/Body") as Polygon2D
 	if body != null:

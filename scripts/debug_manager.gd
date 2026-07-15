@@ -1,6 +1,11 @@
 extends CanvasLayer
-
-## Debug overlay + cheats. Only active in debug builds.
+## Overlay de debug + cheats — só existe em builds de debug (`OS.is_debug_build()`).
+##
+## Atalhos (também listados no painel):
+## F1 toggle HUD | F2 +score | F3 game over | F4 restart
+## F5 colliders Godot | F6 overlay cidade | P pause | R regen cidade
+##
+## Autoload em project.godot como `DebugManager`. layer 100 (acima do HUD).
 
 const CHEAT_SCORE_AMOUNT := 100
 
@@ -119,11 +124,11 @@ func _toggle_collision_debug() -> void:
 	get_tree().debug_collisions_hint = not get_tree().debug_collisions_hint
 
 
+## Cicla overlay: bounds → bounds+colliders → off.
 func _toggle_city_debug_overlay() -> void:
 	var city := get_tree().get_first_node_in_group("city_generator") as CityGenerator
 	if city == null:
 		return
-	# Cycle: bounds only -> bounds+colliders -> off -> bounds only
 	if city.show_bounds_overlay and not city.show_collider_overlay:
 		city.show_collider_overlay = true
 	elif city.show_bounds_overlay and city.show_collider_overlay:
